@@ -6,108 +6,91 @@
 
 # gCore Contracts
 
-Interface contracts for gCore premium managers. This package defines the contracts that premium managers must implement, enabling:
+Interface contracts for gCore premium managers, plus a small shared event store.
 
-- **Graceful degradation**: Free-tier stubs implement the same interfaces
-- **Third-party implementations**: Anyone can create compatible managers
-- **Type safety**: Strong contracts for dependency injection
-- **Decoupling**: Premium packages can depend on contracts, not implementations
+## What it is
 
-## Installation
+A Composer package (`geodineum/gcore-contract`, namespace `gCore\Contracts\`, PHP 7.4 or later). It holds the PHP interfaces that premium gCore managers implement, so a caller depends on the interface and not on a particular implementation, and the `Events\` classes (`EventStore`, `Replay`, `Ids`, `Sealer`) that modules use to keep documents and their event history in ValKey. The public gCore does not depend on this package: its free-tier stubs implement a matching interface set kept inside gCore (`gCore\Modules\Core\Interfaces\Extensions`).
+
+## Public build surface
+
+Everything under `src/` is the public surface; the docblock on each interface is the per-method reference.
+
+| Namespace | Contents |
+|---|---|
+| `Shared` | `ModuleInterface` (base of every manager), `PaymentGatewayInterface`, `PaymentLedgerInterface` |
+| `Premium` | `Analytics`, `Comms`, `Inference`, `Manifest`, `Metrics`, `Mollie`, `Optimization`, `Planning`, `SEO`, `State`, `Template`, `Topology` `ManagerInterface` (each extends `ModuleInterface`) |
+| `Events` | `EventStore`, `Replay`, `Ids`, `Sealer` |
+
+## Capabilities
+
+- One type per manager, so implementations are swappable.
+- Provider-neutral payments: exact decimal amounts, idempotent start and refund.
+- An event store with per-record leases; personal fields leave the process only sealed.
+
+## Contract
+
+Keys, event fields, lease functions, seal-tool path and environment variables: [CONTRACT.md](CONTRACT.md) (agents: [CONTRACT.scn.md](CONTRACT.scn.md)).
+
+## Quick start
 
 ```bash
 composer require geodineum/gcore-contract
 ```
 
-## Available Interfaces
-
-### Premium Manager Interfaces
-
-| Interface | Purpose |
-|-----------|---------|
-| `MetricsManagerInterface` | Performance metrics tracking |
-| `StateManagerInterface` | Distributed state management |
-| `ManifestManagerInterface` | PWA manifest generation |
-| `AnalyticsManagerInterface` | Privacy-first analytics |
-| `InferenceManagerInterface` | AI/ML inference |
-| `TopologyManagerInterface` | Service mesh discovery |
-| `SEOManagerInterface` | SEO and GEO/AIO features |
-| `OptimizationManagerInterface` | Performance optimization |
-| `TemplateManagerInterface` | Template rendering (Tera) |
-| `CommsManagerInterface` | Multi-channel notifications |
-
-### Shared Interfaces
-
-| Interface | Purpose |
-|-----------|---------|
-| `ModuleInterface` | Base interface for all managers |
-| `PaymentGatewayInterface` | Provider-neutral payments (start, status, refund, readiness); a consumer names the class in its site config `payment_gateway` |
-
-## Usage
-
-### Implementing a Manager
-
 ```php
 use gCore\Contracts\Premium\MetricsManagerInterface;
-use gCore\Contracts\Shared\ModuleInterface;
 
 class MyMetricsManager implements MetricsManagerInterface
 {
-    public function trackMetric(string $name, $value, array $tags = []): bool
-    {
-        // Your implementation
-    }
-
-    // ... implement all interface methods
+    // implement every method of the interface and of ModuleInterface
 }
-```
 
-### Type-Hinting
-
-```php
-use gCore\Contracts\Premium\AnalyticsManagerInterface;
-
-class MyService
+function record(MetricsManagerInterface $metrics): void
 {
-    public function __construct(
-        private AnalyticsManagerInterface $analytics
-    ) {}
-
-    public function trackPageView(): void
-    {
-        $this->analytics->trackVisit([
-            'page' => $_SERVER['REQUEST_URI'],
-            'referrer' => $_SERVER['HTTP_REFERER'] ?? null,
-        ]);
-    }
+    $metrics->trackMetric('cache_hit');
 }
 ```
 
-## Interface Contract Details
+## Limits worth knowing
 
-All premium interfaces extend `ModuleInterface`, which provides:
-
-```php
-interface ModuleInterface
-{
-    public static function getInstance(): ModuleInterface;
-    public function initialize(array $config = []): void;
-    public function shutdown(): void;
-    public function isInitialized(): bool;
-    public function getStatus(): array;
-    public function getConfig(): array;
-    public function updateConfig(array $config): void;
-    public function getCapabilityVector(): array;
-}
-```
+- Adding a method to an interface breaks existing implementers.
+- Nothing here checks that a class a consumer loads implements these interfaces.
+- Tests: `php tests/SealerTest.php` (the `Sealer` only).
 
 ## Versioning
 
-This package follows semantic versioning:
+Semantic versioning. Major: any change to an interface signature or a new interface method. Minor: new interfaces and classes. Patch: documentation and bug fixes.
 
-- **Major**: Breaking changes to interface signatures
-- **Minor**: New methods added to interfaces (with default implementations in stubs)
-- **Patch**: Documentation, bug fixes
+## Collaborate
+
+Contributions are welcome. Open issues and pick up work on the ecosystem board
+at [geodineum.com](https://geodineum.com); issues tagged `good-first-issue` are
+a good place to start.
+
+- Fork, branch, and open a pull request against `main`.
+- Any change to a wire contract must update **both** `CONTRACT.md` and
+  `CONTRACT.scn.md` in the same commit.
+- A change to a signed extension must be re-signed in the same commit.
+
+## Author & support
+
+Built by **Niels Erik Toren**.
+
+If you want to support the work:
+
+| Currency | Address |
+|---|---|
+| Bitcoin (BTC) | `bc1qwf78fjgapt2gcts4mwf3gnfkclvqgtlg4gpu4d` |
+| Ethereum (ETH) | `0xf38b517Dd2005d93E0BDc1e9807665074c5eC731` / `nierto.eth` |
+| Monero (XMR) | `8BPaSoq1pEJH4LgbGNQ92kFJA3oi2frE4igHvdP9Lz2giwhFo2VnNvGT8XABYasjtoVY2Qb3LVHv6CP3qwcJ8UnyRtjWRZ5` |
+
+## Disclaimer
+
+This software is provided **"as is"**, without warranty of any kind, express or
+implied. Use of this software is entirely at your own risk. In no event shall the
+author or contributors be held liable for any damages arising from the use or
+inability to use this software.
 
 ## License
 
@@ -120,10 +103,4 @@ at your option.
 
 ## Part of the Geodineum ecosystem
 
-This package is the contract layer of [gCore](https://github.com/geodineum/gCore),
-the PHP manager-of-managers framework in the
-[Geodineum](https://github.com/geodineum) ecosystem. Free-tier Stubs inside
-gCore and the Pro implementations both satisfy these interfaces, so callers
-consume the interface and never care which one is installed. Build your own
-implementation against these contracts and gCore's resolver slots it in with
-no caller changes.
+This package is the contract layer for the premium managers of [gCore](https://github.com/geodineum/gCore), the PHP manager-of-managers framework in the [Geodineum](https://github.com/geodineum) ecosystem.

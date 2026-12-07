@@ -20,9 +20,6 @@
     "require": {
         "php": ">=7.4"
     },
-    "replace": {
-        "geodineum/gcore-contract": "self.version"
-    },
     "autoload": {
         "psr-4": {
             "gCore\\Contracts\\": "src/"

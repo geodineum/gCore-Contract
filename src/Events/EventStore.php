@@ -33,8 +33,14 @@ class EventStore
     protected $fail;
     /** @var Sealer|null */
     protected $sealer;
+    /**
+     * Personal fields may be written without a sealer: a test or dev machine only, said by the caller. Named apart from
+     * any subclass's own flag, so a subclass that keeps one (the Shop's private $allowUnsealed) still loads.
+     * @var bool
+     */
+    private $unsealedAllowed;
 
-    public function __construct(object $kv, object $clock, string $ns, ?callable $fail = null, ?Sealer $sealer = null)
+    public function __construct(object $kv, object $clock, string $ns, ?callable $fail = null, ?Sealer $sealer = null, bool $allowUnsealed = false)
     {
         if (!preg_match('/\A[a-z][a-z0-9_]{0,31}\z/', $ns)) {
             throw new \InvalidArgumentException("event store namespace {$ns}");
@@ -51,6 +57,7 @@ class EventStore
         $this->clock = $clock;
         $this->ns = $ns;
         $this->sealer = $sealer;
+        $this->unsealedAllowed = $allowUnsealed;
     }
 
     public static function keyFor(string $ns, string $site, string ...$parts): string
@@ -66,6 +73,9 @@ class EventStore
     public function ns(): string { return $this->ns; }
 
     public function sealing(): bool { return $this->sealer !== null; }
+
+    /** Whether personal data can be written here: sealed, or unsealed where the caller allowed it (a test or dev machine). */
+    public function keepsPersonalData(): bool { return $this->sealer !== null || $this->unsealedAllowed; }
 
     public function load(string $site, string $type, string $id): ?array
     {
@@ -243,6 +253,13 @@ class EventStore
         $fields = ['pz' => '1', 't' => $kind, 'id' => $id, 'v' => (string)$version, 'by' => self::actorTag($actor),
                    'ts' => (string)$this->clock->nowMs()];
         $secret = array_intersect_key($state, array_flip($sensitive));
+        if ($secret !== [] && !$this->keepsPersonalData()) {
+            // Without STORE's key the personal fields are not written in clear instead, as when sealing fails: the
+            // write is refused. This was each store's own guard (the Shop had it, onboarding and planning did not, and
+            // kept staff names, signatures and client details in clear with no alert).
+            throw ($this->fail)('unavailable', "personal data cannot be kept: STORE's public seal key is not readable here ("
+                . (getenv('GEODINEUM_SEAL_PUB') ?: Sealer::PUB) . ')');
+        }
         if ($secret !== []) {
             $fields['sx'] = implode(',', array_keys($secret));
             // the sign-in map's key (the hash it already stores) survives sealing, so a rebuild without STORE's key keeps every login

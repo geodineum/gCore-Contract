@@ -31,4 +31,17 @@ $kv2 = new Kv(); $d = new St($kv2, new Clk(), 'onb', null, null, true);
 $d->event('site', 'person.added', 'p1', 1, ['kind' => 'staff', 'id' => 'x'], $state, ['name', 'email']);
 $e = $kv2->x['{site}:onb:events'][0];
 ok('allowUnsealed (a test or dev machine): written, the fields named as personal', $d->keepsPersonalData() && $e['sx'] === 'name,email' && str_contains($e['p'], 'Ana de Vries') && !isset($e['sc']));
+ok('sj is prefixed with <site>. when bare id', $e['sj'] === 'site.p1');
+
+$d->event('site', 'order.created', 'o1', 1, ['kind' => 'staff', 'id' => 'x'], $state + ['subject' => 'site.o1'], ['name', 'email']);
+ok('sj is not double-prefixed when subject already starts with <site>.', $kv2->x['{site}:onb:events'][1]['sj'] === 'site.o1');
+
+$d->event('site', 'review.submitted', 'rev1', 1, ['kind' => 'staff', 'id' => 'x'], $state + ['subject' => 'agt_9'], ['name']);
+ok('sj prefixes bare subject with <site>.', $kv2->x['{site}:onb:events'][2]['sj'] === 'site.agt_9');
+
+$d->event('site', 'booking.created', 'bk1', 1, ['kind' => 'staff', 'id' => 'x'], $state + ['customer' => 'cust_4'], ['name']);
+ok('sj prefixes bare customer with <site>.', $kv2->x['{site}:onb:events'][3]['sj'] === 'site.cust_4');
+
+$d->event('site', 'inv.set', 'inv1', 1, ['kind' => 'staff', 'id' => 'x'], $state + ['agent' => 'agt_2'], ['name']);
+ok('sj prefixes bare agent with <site>.', $kv2->x['{site}:onb:events'][4]['sj'] === 'site.agt_2');
 echo "== $pass ok, $fail failed\n"; exit($fail > 0 ? 1 : 0);

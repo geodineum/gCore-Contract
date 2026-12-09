@@ -267,9 +267,12 @@ class EventStore
                 $fields['eh'] = hash('sha256', $state['email']);
             }
             // The person the personal fields belong to (an id): `subject`, `customer` or `agent` when the
-            // document names one, else the document itself.
+            // document names one, else the document itself. Always scoped under `<site>.` for STORE erasure
+            // without double-prefixing callers that already scope their subject (e.g. gCore-Shop, gOnboard).
             $who = $state['subject'] ?? $state['customer'] ?? $state['agent'] ?? $id;
-            $fields['sj'] = is_string($who) && $who !== '' ? $who : $id;
+            $sj = is_string($who) && $who !== '' ? $who : $id;
+            $prefix = $site . '.';
+            $fields['sj'] = strncmp($sj, $prefix, strlen($prefix)) === 0 ? $sj : $prefix . $sj;
             if ($this->sealer !== null) {
                 try {
                     $fields['sc'] = $this->sealer->seal((string)json_encode($secret, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE),

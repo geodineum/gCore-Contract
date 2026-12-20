@@ -120,14 +120,14 @@ Declaration `$keep`:
 | Key | Content |
 |---|---|
 | `parts` | one letter → a list of names, a number of days back from today (and as many to come), or a hash of the site whose values are the names |
-| `keys` | pattern (`shop:{r}:{d}:orders`) → `as` (the kind, unique) and optionally `sealed` (personal or secret), `one` (what is erased together; default the entry), `days` (how long the key lives, when a hash says it with `expire`), `stream` (append-only, each entry kept once) |
+| `keys` | pattern (`shop:{r}:{d}:orders`) → `as` (the kind, unique) and optionally `sealed` (personal or secret), `one` (what is erased together; default the entry), `days` (how long the key lives, when a hash says it with `expire`; a number, or a callable for a term somebody can change), `stream` (append-only, each entry kept once; with `days` each entry ends here after them, and at STORE a month at a time once all of it is past them) |
 | `not` | pattern with `*` → why it is not kept. `Kept::speaksOf($keep, $key)` is false for a key in neither list |
 
 | Event field | Content |
 |---|---|
 | `id`, `y` | the key without its site, `\|` and the field for a hash, the entry id for a stream; `s`, `h` or `x` |
 | `op`, `v`, `by`, `ts`, `ex` | `set` or `gone`; version of this entry; who; ms; when it ends (s), if it does |
-| `p`, `sc`, `sx`, `sj` | `{"value": …}`; when sealed `sc` (`Sealer::context`), `sx`=`value`, `p`=`{}` and `sj`=`<site>.k.<32 hex>` |
+| `p`, `sc`, `sx`, `sj` | `{"value": …}`; when sealed `sc` (`Sealer::context`), `sx`=`value`, `p`=`{}` and `sj`=`<site>.k.<32 hex>`; a stream's entry has `sj` per month |
 
 | Rule | |
 |---|---|
@@ -143,6 +143,8 @@ Declaration `$keep`:
 | `problems(keep): string[]`, `speaksOf(keep, key): bool` (static) | for a deploy check |
 | `settle(?callable $erase, int $seconds = 20, bool $whole = false): array{told, owed, erased, to_erase, lost, kept}` | works off what is owed and to be erased; `whole` also goes through every named key, nightly. `$erase(string $subject): bool` asks STORE (`store_erase`) and throws when it does not answer |
 | `forgetting(callable $work)` | everything `$work` changes is erased at STORE in every earlier version and told again as it stands; so is all that was taken away before |
+| `over(callable $work)` | what `$work` takes away has had its time: erased at STORE with the next `settle`, without the 7 days |
+| `lasts(key, ttl): bool` | `expire` for a key whose term was changed: STORE is told the new end |
 | `owing(): bool`, `toErase(): int`, `read(int $seconds): bool`, `letGo(): int`, `inner(): object` | something left to tell; subjects STORE must still erase; STORE has written all it was told; what is missing is missing on purpose; the storage itself |
 | `compare(iterable $events, ?int $now = null): array` | STORE's rows against what is here: `same`, `differ`, `only_there`, `only_here`, `unread`; writes nothing |
 | `restore(object $kv, string $site, iterable $events, bool $over = false, ?int $now = null): array` (static) | puts back each entry's last value with the time it had left; what is here stays unless `$over`; what ended stays away. Rows sealed for STORE are opened there first |
@@ -170,7 +172,7 @@ Erasure is asked once STORE has written all it was told; when it lags, now and o
 | ValKey with FCALL functions `GNODE_LOCK_ACQUIRE`, `GNODE_LOCK_RELEASE` (gNode daemon) | `EventStore` |
 | A storage adapter object with the 8 methods in 1.5 | `EventStore` |
 | `geodineum-seal` tool and STORE's public key on the node | `Sealer` (optional: no key, no sealing) |
-| The adapter's `get, set, setex, delete, exists, hGet, hSet, hGetAll, hDel, expire, ttl, incr, fcall, xAdd, xRange, xRevRange, xDel, xInfo` | `Kept` |
+| The adapter's `get, set, setex, delete, exists, hGet, hSet, hGetAll, hDel, expire, ttl, incr, fcall, xAdd, xRange, xRevRange, xDel, xTrim, xInfo` | `Kept` |
 | Geodineum-STORE reading `{site}:app:events` (detector `app-events`, `acl-families.sh`) | `Kept` |
 | PHP `proc_open` | `Sealer::seal` |
 

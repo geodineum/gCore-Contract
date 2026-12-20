@@ -14,7 +14,8 @@ namespace gCore\Contracts\Events;
  * A part is a list, a number of days back from today, or a hash whose values are the names. `sealed`: personal or secret,
  * leaves this process only sealed to STORE's key; without that key it is owed and said, never written in clear. `one`: what
  * is erased at STORE together (default the entry itself). `days`: how long the key lives here, when a hash says it with expire().
- * `stream`: an append-only stream, each entry kept once.
+ * `stream`: an append-only stream, each entry kept once; with `days` it ends by the month, here and at STORE. `days` may be
+ * a callable: asked when it is needed, for a term somebody can change.
  *
  * What ends here ends there: a sealed entry that was taken away, or whose time is over, is erased at STORE (settle()). One that
  * is missing without either is lost, not ended: it stays at STORE and settle() counts it. STORE never stands in the way of
@@ -29,6 +30,8 @@ final class Kept
     private const LEDGER = 'app:kept';
     private const OWED = 'app:owed';
     private const ERASE = 'app:erase';
+    /** Per stream the last month STORE was asked to erase. */
+    private const MONTHS = 'app:months';
     private const DAY = 86400;
     /** A value taken away by mistake can be put back this long; what someone asked to forget goes at once (forgetting()). */
     public const GRACE_DAYS = 7;
@@ -58,6 +61,8 @@ final class Kept
     private $seals = 0;
     /** @var array<string,true>|null subjects touched while forgetting */
     private $forgetting = null;
+    /** @var bool what is taken away now has had its time: no days to think */
+    private $over = false;
     /** @var bool */
     private $owing = false;
 
@@ -85,7 +90,7 @@ final class Kept
         $parts = (array)($keep['parts'] ?? []);
         foreach ($parts as $name => $p) {
             $list = is_array($p) && array_filter($p, 'is_string') === $p && $p !== [];
-            if (!preg_match('/\A[a-z]\z/', (string)$name) || !($list || (is_int($p) && $p > 0 && $p <= 400) || (is_string($p) && $p !== ''))) {
+            if (!preg_match('/\A[a-z]\z/', (string)$name) || !($list || (is_int($p) && $p > 0 && $p <= 800) || (is_string($p) && $p !== ''))) {
                 $out[] = "keep: part '{$name}' is a list of names, a number of days or a hash of the site";
             }
         }
@@ -215,6 +220,25 @@ final class Kept
     public function hGet(string $key, string $field) { return $this->kv->hGet($key, $field); }
     public function hGetAll(string $key): array { return (array)$this->kv->hGetAll($key); }
     public function expire(string $key, int $ttl): bool { return (bool)$this->kv->expire($key, $ttl); }
+    /** expire() for a key whose term was changed: STORE is told the new end as well (settle()), or a restore would still go by the old one. */
+    public function lasts(string $key, int $ttl): bool
+    {
+        $ok = (bool)$this->kv->expire($key, $ttl);
+        $r = $ok ? $this->rule($key) : null;
+        if ($r !== null && !$r[1]['stream']) {
+            $until = intdiv(time() + $ttl, self::DAY) + 1;
+            foreach ($this->fieldsOf($key, $r[0]) ?? [null] as $f) {
+                $entry = $f === null ? $r[0] : $r[0] . '|' . $f;
+                $l = $this->line($entry);
+                if ($l !== null && !$l['gone'] && abs($l['until'] - $until) > 1) {
+                    $this->kv->hSet($this->k(self::LEDGER), $entry, $l['v'] . '|-|' . $l['day'] . '|' . $until . '|' . $l['sj'] . '|');
+                    $this->owe($entry);
+                }
+            }
+        }
+        return $ok;
+    }
+
     public function ttl(string $key): int { return (int)$this->kv->ttl($key); }
     public function mget(array $keys): array { return $this->kv->mget($keys); }
     public function pfAdd(string $key, array $elements): bool { return (bool)$this->kv->pfAdd($key, $elements); }
@@ -257,6 +281,18 @@ final class Kept
                 $this->kv->hSet($this->k(self::ERASE), (string)$subject, '0');
             }
             $this->dropEvents($touched);
+        }
+    }
+
+    /** What $work takes away has had its time: STORE erases it with the next settle(). @return mixed what $work returns */
+    public function over(callable $work)
+    {
+        $was = $this->over;
+        $this->over = true;
+        try {
+            return $work();
+        } finally {
+            $this->over = $was;
         }
     }
 
@@ -327,6 +363,7 @@ final class Kept
                 $key = $this->k($suffix);
                 if ($rule['stream']) {
                     $this->quietly($suffix, function () use ($suffix, $rule, $key, $until): void { $this->follow($suffix, $rule, $key, 100000, $until); });
+                    $this->endMonths($suffix, $this->days($rule), $key);
                     continue;
                 }
                 foreach ($this->values($key, $rule) as $field => $value) {
@@ -492,7 +529,7 @@ final class Kept
             $value = $this->valueOf($entry);
             $l = $this->line($entry);
             $same = $this->known($r[1], $value, $l) && ($l === null || $value === null || intdiv(time(), self::DAY) - $l['day'] < self::AGAIN_DAYS);
-            if (!$same && !$this->event($entry, $suffix, $field, $r[1], $value, $field === null ? $this->left($this->k($suffix)) : 0, $l)) {
+            if (!$same && !$this->event($entry, $suffix, $field, $r[1], $value, $this->left($this->k($suffix)), $l)) {
                 return false;
             }
             $this->kv->hDel($this->k(self::OWED), $entry);
@@ -523,7 +560,8 @@ final class Kept
             $kind = 'app.' . $rule['as'];
             $v = (int)($l['v'] ?? 0) + 1;
             $now = time();
-            $ends = $ttl > 0 ? $now + $ttl : ($rule['days'] > 0 ? $now + $rule['days'] * self::DAY : 0);
+            $days = $this->days($rule);
+            $ends = $ttl > 0 ? $now + $ttl : ($days > 0 ? $now + $days * self::DAY : 0);
             $subject = $rule['sealed'] ? $this->subject($suffix, $field, $rule) : '';
             $e = ['pz' => '1', 't' => $kind, 'id' => $entry, 'v' => (string)$v, 'y' => $field === null ? 's' : 'h', 'op' => $value === null ? 'gone' : 'set',
                 'by' => ($this->by)(), 'ts' => (string)(int)floor(microtime(true) * 1000)];
@@ -542,7 +580,7 @@ final class Kept
             if ((string)$this->kv->xAdd($stream, '*', $e) === '') {
                 throw new \RuntimeException('the stream took nothing');
             }
-            $this->kv->hSet($this->k(self::LEDGER), $entry, implode('|', [$v, self::mark($value), intdiv($now, self::DAY), $ends > 0 ? intdiv($ends, self::DAY) + 1 : 0, $subject, $value === null || ($value === '' && $rule['sealed']) ? 'gone' : '']));
+            $this->kv->hSet($this->k(self::LEDGER), $entry, implode('|', [$v, self::mark($value), intdiv($now, self::DAY) - ($value === null && $this->over ? self::GRACE_DAYS : 0), $ends > 0 ? intdiv($ends, self::DAY) + 1 : 0, $subject, $value === null || ($value === '' && $rule['sealed']) ? 'gone' : '']));
             return true;
         } catch (\Throwable $e) {
             if (!$this->owing) {
@@ -564,9 +602,12 @@ final class Kept
             $from = preg_match('/\A\d+-\d+\z/', explode('|', $last)[1] ?? '') ? explode('|', $last)[1] : '';
             while ($most > 0 && ($until === null || microtime(true) < $until)) {
                 $rows = (array)$this->kv->xRange($key, $from === '' ? '-' : '(' . $from, '+', min(200, $most));
+                if ($rows !== [] && (string)$this->kv->hGet($this->k(self::MONTHS), $suffix) === '') {
+                    $this->kv->hSet($this->k(self::MONTHS), $suffix, self::month((int)array_key_first($rows), -1));
+                }
                 foreach ($rows as $at => $fields) {
                     $this->kv->xAdd($this->k(self::EVENTS), '*', ['pz' => '1', 't' => 'app.' . $rule['as'], 'id' => $suffix . '|' . $at, 'v' => '1', 'y' => 'x', 'op' => 'set',
-                        'by' => ($this->by)(), 'ts' => explode('-', (string)$at)[0], 'p' => (string)json_encode(['value' => $fields], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_FORCE_OBJECT)]);
+                        'by' => ($this->by)(), 'ts' => explode('-', (string)$at)[0], 'sj' => $this->site . '.k.' . self::monthOf($suffix, self::month((int)$at)), 'p' => (string)json_encode(['value' => $fields], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_FORCE_OBJECT)]);
                     $this->kv->hSet($this->k(self::LEDGER), $suffix, '1|' . $at . '|' . intdiv(time(), self::DAY) . '|0||');
                     $from = (string)$at;
                 }
@@ -578,6 +619,40 @@ final class Kept
         } finally {
             $this->free($suffix, $token);
         }
+    }
+
+    /** Past its days an entry goes here, and at STORE a whole month at a time, once all of it is past them. */
+    private function endMonths(string $suffix, int $days, string $key): void
+    {
+        if ($days < 1) {
+            return;
+        }
+        $cut = (time() - $days * self::DAY) * 1000;
+        while (($rows = (array)$this->kv->xRange($key, '-', $cut . '-0', 500)) !== []) {
+            $this->kv->xDel($key, array_map('strval', array_keys($rows)));
+        }
+        $done = (string)$this->kv->hGet($this->k(self::MONTHS), $suffix);
+        $last = self::month($cut, -1);
+        for ($m = $done === '' ? $last : self::month(strtotime($done . '-15 UTC') * 1000, 1); $m <= $last; $m = self::month(strtotime($m . '-15 UTC') * 1000, 1)) {
+            $this->kv->hSet($this->k(self::ERASE), self::monthOf($suffix, $m), '0');
+            $this->kv->hSet($this->k(self::MONTHS), $suffix, $m);
+        }
+    }
+
+    /** The month a moment (ms) lies in, or one before or after it. */
+    private static function month(int $ms, int $on = 0): string
+    {
+        return (new \DateTimeImmutable('@' . intdiv($ms, 1000)))->modify('first day of this month')->modify(($on < 0 ? '' : '+') . $on . ' month')->format('Y-m');
+    }
+
+    private static function monthOf(string $suffix, string $month): string
+    {
+        return substr(hash('sha256', $suffix . '|' . $month), 0, 32);
+    }
+
+    private function days(array $rule): int
+    {
+        return is_int($rule['days']) ? $rule['days'] : (int)($rule['days'])();
     }
 
     private function quietly(string $entry, callable $work): bool

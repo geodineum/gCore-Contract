@@ -127,13 +127,13 @@ Declaration `$keep`:
 |---|---|
 | `id`, `y` | the key without its site, `\|` and the field for a hash, the entry id for a stream; `s`, `h` or `x` |
 | `op`, `v`, `by`, `ts`, `ex` | `set` or `gone`; version of this entry; who; ms; when it ends (s), if it does |
-| `p`, `sc`, `sx`, `sj` | `{"value": …}`; when sealed `sc` (`Sealer::context`), `sx`=`value`, `p`=`{}` and `sj`=`<site>.k.<32 hex>`; a stream's entry has `sj` per month |
+| `p`, `sc`, `sx`, `sj` | `{"value": …}`; when sealed `sc` (`Sealer::context`), `sx`=`value`, `p`=`{}`; `sj`=`<site>.k.<32 hex>` when sealed or with `days`, a stream's entry per month |
 
 | Rule | |
 |---|---|
 | STORE never stands in the way | an event that cannot be written or sealed is owed (`{site}:app:owed`) and said in the log; the value is written; nothing personal in clear instead |
 | One writer tells at a time | a `GNODE_LOCK` lease per entry; who does not get it owes it |
-| What ends here ends there | a sealed entry taken away (after 7 days) or past its time is erased at STORE by `settle` |
+| What ends here ends there | an entry that is sealed or has `days`, taken away (after 7 days) or past its time is erased at STORE by `settle` |
 | Missing is not ended | an entry that is gone without either stays at STORE, is counted as `lost` and said, until it is put back or `letGo()` |
 | Emptied is not gone | `''` is a value and comes back as one; a sealed entry that was emptied counts as taken away |
 | Told again | an entry that does not change is told again after 300 days, within STORE's own term |

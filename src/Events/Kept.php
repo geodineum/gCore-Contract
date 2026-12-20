@@ -17,7 +17,7 @@ namespace gCore\Contracts\Events;
  * `stream`: an append-only stream, each entry kept once; with `days` it ends by the month, here and at STORE. `days` may be
  * a callable: asked when it is needed, for a term somebody can change.
  *
- * What ends here ends there: a sealed entry that was taken away, or whose time is over, is erased at STORE (settle()). One that
+ * What ends here ends there: an entry that is sealed or has `days`, and was taken away or whose time is over, is erased at STORE (settle()). One that
  * is missing without either is lost, not ended: it stays at STORE and settle() counts it. STORE never stands in the way of
  * a write: what could not be told yet is owed, and told later.
  *
@@ -487,7 +487,7 @@ final class Kept
         [$suffix, $rule] = $r;
         $entry = $field === null ? $suffix : $suffix . '|' . $field;
         if ($this->forgetting !== null) {
-            if ($rule['sealed']) {
+            if ($rule['sealed'] || $rule['days'] !== 0) {
                 $this->forgetting[$this->subject($suffix, $field, $rule)] = true;
             }
             $this->owe($entry);
@@ -562,7 +562,7 @@ final class Kept
             $now = time();
             $days = $this->days($rule);
             $ends = $ttl > 0 ? $now + $ttl : ($days > 0 ? $now + $days * self::DAY : 0);
-            $subject = $rule['sealed'] ? $this->subject($suffix, $field, $rule) : '';
+            $subject = $rule['sealed'] || $rule['days'] !== 0 ? $this->subject($suffix, $field, $rule) : '';
             $e = ['pz' => '1', 't' => $kind, 'id' => $entry, 'v' => (string)$v, 'y' => $field === null ? 's' : 'h', 'op' => $value === null ? 'gone' : 'set',
                 'by' => ($this->by)(), 'ts' => (string)(int)floor(microtime(true) * 1000)];
             if ($ends > 0) {
@@ -580,7 +580,8 @@ final class Kept
             if ((string)$this->kv->xAdd($stream, '*', $e) === '') {
                 throw new \RuntimeException('the stream took nothing');
             }
-            $this->kv->hSet($this->k(self::LEDGER), $entry, implode('|', [$v, self::mark($value), intdiv($now, self::DAY) - ($value === null && $this->over ? self::GRACE_DAYS : 0), $ends > 0 ? intdiv($ends, self::DAY) + 1 : 0, $subject, $value === null || ($value === '' && $rule['sealed']) ? 'gone' : '']));
+            $gone = $value === null || ($value === '' && $rule['sealed']);
+            $this->kv->hSet($this->k(self::LEDGER), $entry, implode('|', [$v, self::mark($value), intdiv($now, self::DAY) - ($gone && $this->over ? self::GRACE_DAYS : 0), $ends > 0 ? intdiv($ends, self::DAY) + 1 : 0, $subject, $gone ? 'gone' : '']));
             return true;
         } catch (\Throwable $e) {
             if (!$this->owing) {

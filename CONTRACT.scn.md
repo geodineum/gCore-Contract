@@ -9,7 +9,7 @@ Composer pkg `geodineum/gcore-contract` (PSR-4 `gCore\Contracts\`→`src/`, php>
 - base: `Shared\ModuleInterface` — static getInstance · initialize(array) · shutdown · isInitialized · getStatus(min keys initialized, stub_mode) · getConfig · updateConfig(array) · getCapabilityVector
 - premium (12, all extend ModuleInterface): Analytics · Comms · Inference · Manifest · Metrics · Mollie · Optimization · Planning · SEO · State(+ArrayAccess) · Template · Topology — `src/Premium/<Name>ManagerInterface.php`
 - payments (Shared, NOT ModuleInterface): `PaymentGatewayInterface` · optional `PaymentLedgerInterface::paymentMoney`
-- events: `Events\EventStore` · `Replay::rebuild` · `Ids::new/valid` · `Sealer` — `src/Events/`
+- events: `Events\EventStore` · `Kept` (a storage that keeps what a site names: event first, sealed, erased when it ends, `compare`/`restore`) · `Replay::rebuild` · `Ids::new/valid` · `Sealer` — `src/Events/`
 - exact sigs: `trackMetric(string $metricType, int $value=1, ?array $extra=null): bool` · `trackVisit(): void` (no arg) · `recordJourneyStep(string $visitorHash, string $uri, int $timestamp)` · `Planning: handle(siteId, action, input, actor) · tick(siteId) · actions()` · `Topology::discoverServices(array $requirements, int $limit=10, string $layer='3')`
 
 ## ::ARCHITECTURE

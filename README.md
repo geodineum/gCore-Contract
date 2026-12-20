@@ -10,7 +10,7 @@ Interface contracts for gCore premium managers, plus a small shared event store.
 
 ## What it is
 
-A Composer package (`geodineum/gcore-contract`, namespace `gCore\Contracts\`, PHP 7.4 or later). It holds the PHP interfaces that premium gCore managers implement, so a caller depends on the interface and not on a particular implementation, and the `Events\` classes (`EventStore`, `Replay`, `Ids`, `Sealer`) that modules use to keep documents and their event history in ValKey. The public gCore does not depend on this package: its free-tier stubs implement a matching interface set kept inside gCore (`gCore\Modules\Core\Interfaces\Extensions`).
+A Composer package (`geodineum/gcore-contract`, namespace `gCore\Contracts\`, PHP 7.4 or later). It holds the PHP interfaces that premium gCore managers implement, so a caller depends on the interface and not on a particular implementation, and the `Events\` classes (`EventStore`, `Kept`, `Replay`, `Ids`, `Sealer`) that modules use to keep documents and their event history in ValKey. The public gCore does not depend on this package: its free-tier stubs implement a matching interface set kept inside gCore (`gCore\Modules\Core\Interfaces\Extensions`).
 
 ## Public build surface
 
@@ -20,7 +20,7 @@ Everything under `src/` is the public surface; the docblock on each interface is
 |---|---|
 | `Shared` | `ModuleInterface` (base of every manager), `PaymentGatewayInterface`, `PaymentLedgerInterface` |
 | `Premium` | `Analytics`, `Comms`, `Inference`, `Manifest`, `Metrics`, `Mollie`, `Optimization`, `Planning`, `SEO`, `State`, `Template`, `Topology` `ManagerInterface` (each extends `ModuleInterface`) |
-| `Events` | `EventStore`, `Replay`, `Ids`, `Sealer` |
+| `Events` | `EventStore`, `Kept`, `Replay`, `Ids`, `Sealer` |
 
 ## Capabilities
 
